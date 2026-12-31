@@ -237,3 +237,7 @@ MIT License — see [LICENSE](LICENSE) for details.
 
 - Built with [discord.py](https://github.com/Rapptz/discord.py)
 - Inspired by various tabletop RPG dice rollers
+
+## 👤 Créditos / Credits
+
+- **Gabintrus** — Author
