@@ -41,6 +41,12 @@ pip install -e .
 
 ### Configuration
 
+Activate the virtual environment:
+
+```bash
+source .venv/bin/activate  # On Windows: .venv\Scripts\activate
+```
+
 Copy the example environment file and add your token:
 
 ```bash
