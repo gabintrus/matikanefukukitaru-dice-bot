@@ -763,7 +763,11 @@ class DiceCog(commands.Cog):
         await self._process_wiki_slash(interaction)
 
     async def _fetch_random_wiki(self) -> Optional[dict]:
-        """Fetch a random Wikipedia article and extract a random paragraph."""
+        """Fetch a random Wikipedia article and extract a random paragraph.
+
+        Tries a few random pages until one has usable paragraphs, so stub /
+        very short articles don't make the command fail outright.
+        """
         try:
             # Use Wikipedia REST API to get a random page summary
             # Wikipedia requires a User-Agent header
@@ -772,56 +776,59 @@ class DiceCog(commands.Cog):
             }
             # Use Wikipedia API (put 'en' instead of 'pt' if you want english wikipedia, change on line 823 too)
             api_url = "https://pt.wikipedia.org/w/api.php"
+            max_attempts = 5
             async with aiohttp.ClientSession(headers=headers) as session:
-                # First, get a random page title
-                async with session.get(
-                    api_url,
-                    params={
-                        "action": "query",
-                        "list": "random",
-                        "rnnamespace": 0,
-                        "rnlimit": 1,
-                        "format": "json"
-                    }
-                ) as resp:
-                    if resp.status != 200:
-                        return None
-                    data = await resp.json()
-                    random_pages = data.get("query", {}).get("random", [])
-                    if not random_pages:
-                        return None
-                    page_title = random_pages[0]["title"]
-                    page_id = random_pages[0]["id"]
+                for _ in range(max_attempts):
+                    # First, get a random page title
+                    async with session.get(
+                        api_url,
+                        params={
+                            "action": "query",
+                            "list": "random",
+                            "rnnamespace": 0,
+                            "rnlimit": 1,
+                            "format": "json"
+                        }
+                    ) as resp:
+                        if resp.status != 200:
+                            continue
+                        data = await resp.json()
+                        random_pages = data.get("query", {}).get("random", [])
+                        if not random_pages:
+                            continue
+                        page_title = random_pages[0]["title"]
+                        page_id = random_pages[0]["id"]
 
-                # Get the page content
-                async with session.get(
-                    api_url,
-                    params={
-                        "action": "parse",
-                        "pageid": page_id,
-                        "prop": "text",
-                        "format": "json",
-                        "formatversion": 2
-                    }
-                ) as resp:
-                    if resp.status != 200:
-                        return None
-                    data = await resp.json()
-                    html_content = data.get("parse", {}).get("text", "")
+                    # Get the page content
+                    async with session.get(
+                        api_url,
+                        params={
+                            "action": "parse",
+                            "pageid": page_id,
+                            "prop": "text",
+                            "format": "json",
+                            "formatversion": 2
+                        }
+                    ) as resp:
+                        if resp.status != 200:
+                            continue
+                        data = await resp.json()
+                        html_content = data.get("parse", {}).get("text", "")
 
-            # Extract paragraphs from HTML
-            paragraphs = self._extract_paragraphs(html_content)
-            if not paragraphs:
-                return None
+                    # Extract paragraphs from HTML
+                    paragraphs = self._extract_paragraphs(html_content)
+                    if not paragraphs:
+                        continue  # Try another random page
 
-            # Pick a random paragraph
-            paragraph = random.choice(paragraphs)
+                    # Pick a random paragraph
+                    paragraph = random.choice(paragraphs)
 
-            return {
-                "title": page_title,
-                "paragraph": paragraph,
-                "url": f"https://pt.wikipedia.org/wiki/{page_title.replace(' ', '_')}"
-            }
+                    return {
+                        "title": page_title,
+                        "paragraph": paragraph,
+                        "url": f"https://pt.wikipedia.org/wiki/{page_title.replace(' ', '_')}"
+                }
+            return None
         except Exception:
             return None
 
@@ -829,8 +836,11 @@ class DiceCog(commands.Cog):
     def _extract_paragraphs(html_content: str) -> List[str]:
         """Extract readable paragraphs from Wikipedia HTML."""
         import re
-        # Remove scripts, styles, tables, references, etc.
-        html_content = re.sub(r'<(script|style|table|sup|span class="mw-editsection")[^>]*>.*?</\1>', '', html_content, flags=re.DOTALL | re.IGNORECASE)
+        # Remove scripts, styles, tables and references, etc.
+        html_content = re.sub(r'<(script|style|table|sup)[^>]*>.*?</\1>', '', html_content, flags=re.DOTALL | re.IGNORECASE)
+        # Remove "edit section" links (mw-editsection) — separate because its
+        # closing tag is just </span>, not </span class="mw-editsection">
+        html_content = re.sub(r'<span class="mw-editsection">.*?</span>', '', html_content, flags=re.DOTALL | re.IGNORECASE)
         html_content = re.sub(r'<!--.*?-->', '', html_content, flags=re.DOTALL)
 
         # Extract <p> tags
